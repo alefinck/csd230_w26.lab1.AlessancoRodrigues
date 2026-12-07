@@ -1,0 +1,11 @@
+.git
+.github
+node_modules
+frontend/node_modules
+target
+frontend/dist
+.env
+.env.*
+*.pem
+*.key
+src/main/resources/application-mysql.properties
