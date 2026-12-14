@@ -1,5 +1,5 @@
 import api from './api.js';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Routes, Route, useNavigate } from 'react-router';
 import NavBar from './NavBar.jsx';
 import Home from './Home.jsx';
@@ -16,92 +16,94 @@ import ProtectedRoute from './ProtectedRoute.jsx';
 import DisplayCart from './DisplayCart.jsx';
 import './App.css';
 
+function useCatalogResource(endpoint, token, initialValue = []) {
+    const [items, setItems] = useState(initialValue);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
+
+    useEffect(() => {
+        let active = true;
+        setLoading(true);
+        setError('');
+        api.get(endpoint)
+            .then(res => {
+                if (active && localStorage.getItem('token') === token) {
+                    setItems(endpoint === '/carts/mine' && res.status === 204 ? null : res.data);
+                }
+            })
+            .catch(err => {
+                if (active && localStorage.getItem('token') === token) setError(err.message);
+            })
+            .finally(() => {
+                if (active && localStorage.getItem('token') === token) setLoading(false);
+            });
+        return () => { active = false; };
+    }, [endpoint, token]);
+
+    return { items, setItems, loading, setLoading, error, setError };
+}
+
+function AdminOnly({ isAdmin, children }) {
+    return isAdmin ? children : <p role="alert" className="alert-banner">Administrator access is required.</p>;
+}
+
 export default function App() {
     return (
         <AuthProvider>
-            <main className="app-container">
-                <h1>My Bookstore Frontend</h1>
+            <div className="store-shell">
                 <Routes>
                     <Route path="/login" element={<Login />} />
                     <Route element={<ProtectedRoute />}>
-                        <Route path="*" element={<SignedInBookApp />} />
+                        <Route path="*" element={<StorefrontSession />} />
                     </Route>
                 </Routes>
-            </main>
+            </div>
         </AuthProvider>
     );
 }
 
-function SignedInBookApp() {
+function StorefrontSession() {
     const { token } = useAuth();
-    return <BookApp key={token} />;
+    return <StorefrontApp key={token} />;
 }
 
-function BookApp() {
+function StorefrontApp() {
     const { token, isAdmin } = useAuth();
-    const isCurrent = () => localStorage.getItem('token') === token;
+    const isCurrent = useCallback(() => localStorage.getItem('token') === token, [token]);
     const navigate = useNavigate();
 
-    const [cart, setCart] = useState(null);
-    const [cartLoading, setCartLoading] = useState(true);
-    const [cartError, setCartError] = useState('');
+    const {
+        items: cart,
+        setItems: setCart,
+        loading: cartLoading,
+        error: cartError,
+        setError: setCartError,
+    } = useCatalogResource('/carts/mine', token, null);
     const [cartPending, setCartPending] = useState(false);
 
-    const [books, setBooks] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState('');
+    const {
+        items: books,
+        setItems: setBooks,
+        loading: booksLoading,
+        error: booksError,
+        setError: setBooksError,
+    } = useCatalogResource('/books', token, []);
 
-    const [magazines, setMagazines] = useState([]);
-    const [magazinesLoading, setMagazinesLoading] = useState(true);
-    const [magazinesError, setMagazinesError] = useState('');
+    const {
+        items: magazines,
+        setItems: setMagazines,
+        loading: magazinesLoading,
+        error: magazinesError,
+        setError: setMagazinesError,
+    } = useCatalogResource('/magazines', token, []);
 
-    const [discMags, setDiscMags] = useState([]);
-    const [discMagsLoading, setDiscMagsLoading] = useState(true);
-    const [discMagsError, setDiscMagsError] = useState('');
-
-    useEffect(() => {
-        let active = true;
-        api.get('/books')
-            .then(response => { if (active && localStorage.getItem('token') === token) setBooks(response.data); })
-            .catch(err => { if (active && localStorage.getItem('token') === token) setError(err.message); })
-            .finally(() => { if (active && localStorage.getItem('token') === token) setLoading(false); });
-        return () => { active = false; };
-    }, [token]);
-
-    useEffect(() => {
-        let active = true;
-        api.get('/magazines')
-            .then(response => { if (active && localStorage.getItem('token') === token) setMagazines(response.data); })
-            .catch(err => { if (active && localStorage.getItem('token') === token) setMagazinesError(err.message); })
-            .finally(() => { if (active && localStorage.getItem('token') === token) setMagazinesLoading(false); });
-        return () => { active = false; };
-    }, [token]);
-
-    useEffect(() => {
-        let active = true;
-        api.get('/discmags')
-            .then(response => { if (active && localStorage.getItem('token') === token) setDiscMags(response.data); })
-            .catch(err => { if (active && localStorage.getItem('token') === token) setDiscMagsError(err.message); })
-            .finally(() => { if (active && localStorage.getItem('token') === token) setDiscMagsLoading(false); });
-        return () => { active = false; };
-    }, [token]);
-
-    useEffect(() => {
-        let active = true;
-        api.get('/carts/mine')
-            .then(response => {
-                if (active && localStorage.getItem('token') === token) {
-                    setCart(response.status === 204 ? null : response.data);
-                }
-            })
-            .catch(err => {
-                if (active && localStorage.getItem('token') === token) setCartError(err.message);
-            })
-            .finally(() => {
-                if (active && localStorage.getItem('token') === token) setCartLoading(false);
-            });
-        return () => { active = false; };
-    }, [token]);
+    const {
+        items: discMags,
+        setItems: setDiscMags,
+        loading: discMagsLoading,
+        error: discMagsError,
+        setError: setDiscMagsError,
+    } = useCatalogResource('/discmags', token, []);
 
     async function changeCart(productId, remove = false) {
         if (cartLoading || cartPending || !isCurrent()) return;
@@ -118,146 +120,129 @@ function BookApp() {
         }
     }
 
-    function handleBookAdded(savedBook) {
-        if (!isCurrent()) return;
-        setBooks(previous => [...previous, savedBook]);
-        navigate('/inventory');
+    function createCatalogHandlers(endpoint, setList, setErr, confirmMessage, redirectPath = null) {
+        return {
+            onAdded(savedItem) {
+                if (!isCurrent()) return;
+                setList(prev => [...prev, savedItem]);
+                if (redirectPath) navigate(redirectPath);
+            },
+            async onDelete(id) {
+                if (!window.confirm(confirmMessage)) return;
+                setErr('');
+                try {
+                    await api.delete(`${endpoint}/${id}`);
+                    if (!isCurrent()) return;
+                    setList(prev => prev.filter(item => item.id !== id));
+                } catch (err) {
+                    if (isCurrent()) setErr(err.message);
+                }
+            },
+            async onUpdate(id, data) {
+                const response = await api.put(`${endpoint}/${id}`, data);
+                if (!isCurrent()) return;
+                const updatedItem = response.data;
+                setList(prev => prev.map(item => (item.id === id ? updatedItem : item)));
+            },
+        };
     }
 
-    async function handleDeleteBook(id) {
-        if (!window.confirm('Delete this book?')) return;
-        setError('');
-        try {
-            await api.delete(`/books/${id}`);
-            if (!isCurrent()) return;
-            setBooks(previous => previous.filter(book => book.id !== id));
-        } catch (err) { if (isCurrent()) setError(err.message); }
-    }
+    const bookActions = createCatalogHandlers('/books', setBooks, setBooksError, 'Delete this book?', '/inventory');
+    const magazineActions = createCatalogHandlers('/magazines', setMagazines, setMagazinesError, 'Delete this magazine?');
+    const discMagActions = createCatalogHandlers('/discmags', setDiscMags, setDiscMagsError, 'Delete this disc magazine?');
 
-    async function handleUpdateBook(id, data) {
-        const response = await api.put(`/books/${id}`, data);
-        if (!isCurrent()) return;
-        const savedBook = response.data;
-        setBooks(previous => previous.map(book => book.id === id ? savedBook : book));
-    }
-
-    function handleMagazineAdded(savedMagazine) {
-        if (!isCurrent()) return;
-        setMagazines(previous => [...previous, savedMagazine]);
-    }
-
-    async function handleDeleteMagazine(id) {
-        if (!window.confirm('Delete this magazine?')) return;
-        setMagazinesError('');
-        try {
-            await api.delete(`/magazines/${id}`);
-            if (!isCurrent()) return;
-            setMagazines(previous => previous.filter(mag => mag.id !== id));
-        } catch (err) { setMagazinesError(err.message); }
-    }
-
-    async function handleUpdateMagazine(id, data) {
-        const response = await api.put(`/magazines/${id}`, data);
-        if (!isCurrent()) return;
-        const savedMagazine = response.data;
-        setMagazines(previous => previous.map(mag => mag.id === id ? savedMagazine : mag));
-    }
-
-    function handleDiscMagAdded(savedDiscMag) {
-        if (!isCurrent()) return;
-        setDiscMags(previous => [...previous, savedDiscMag]);
-    }
-
-    async function handleDeleteDiscMag(id) {
-        if (!window.confirm('Delete this disc magazine?')) return;
-        setDiscMagsError('');
-        try {
-            await api.delete(`/discmags/${id}`);
-            if (!isCurrent()) return;
-            setDiscMags(previous => previous.filter(dm => dm.id !== id));
-        } catch (err) { setDiscMagsError(err.message); }
-    }
-
-    async function handleUpdateDiscMag(id, data) {
-        const response = await api.put(`/discmags/${id}`, data);
-        if (!isCurrent()) return;
-        const savedDiscMag = response.data;
-        setDiscMags(previous => previous.map(dm => dm.id === id ? savedDiscMag : dm));
-    }
+    const catalogBusy = cartLoading || cartPending;
 
     return (
         <>
             <NavBar cartCount={cart?.products?.length ?? 0} />
-            {cartError && <p role="status">Cart: {cartError}</p>}
-            <Routes>
-                <Route path="/" element={<Home />} />
-                <Route
-                    path="/inventory"
-                    element={
-                        <BookList
-                            books={books}
-                            loading={loading}
-                            error={error}
-                            onDelete={handleDeleteBook}
-                            onUpdate={handleUpdateBook}
-                            canManage={isAdmin}
-                            onAddToCart={changeCart}
-                            cartPending={cartLoading || cartPending}
-                        />
-                    }
-                />
-                <Route
-                    path="/cart"
-                    element={
-                        <DisplayCart
-                            cart={cart}
-                            loading={cartLoading}
-                            error={cartError}
-                            pending={cartPending}
-                            onRemove={id => changeCart(id, true)}
-                        />
-                    }
-                />
-                <Route
-                    path="/add"
-                    element={isAdmin ? <AddBookForm onBookAdded={handleBookAdded} /> : <p role="alert">Administrator access is required.</p>}
-                />
-                <Route
-                    path="/magazines"
-                    element={
-                        <MagazineList
-                            magazines={magazines}
-                            loading={magazinesLoading}
-                            error={magazinesError}
-                            onDelete={handleDeleteMagazine}
-                            onUpdate={handleUpdateMagazine}
-                            onAddToCart={changeCart}
-                            cartPending={cartLoading || cartPending}
-                        />
-                    }
-                />
-                <Route path="/add-magazine" element={<AddMagazineForm onMagazineAdded={handleMagazineAdded} />} />
-                <Route
-                    path="/discmags"
-                    element={
-                        <DiscMagList
-                            discMags={discMags}
-                            loading={discMagsLoading}
-                            error={discMagsError}
-                            onDelete={handleDeleteDiscMag}
-                            onUpdate={handleUpdateDiscMag}
-                            onAddToCart={changeCart}
-                            cartPending={cartLoading || cartPending}
-                            canManage={isAdmin}
-                        />
-                    }
-                />
-                <Route
-                    path="/add-discmag"
-                    element={isAdmin ? <AddDiscMagForm onDiscMagAdded={handleDiscMagAdded} /> : <p role="alert">Administrator access is required.</p>}
-                />
-                <Route path="*" element={<h2>Page not found</h2>} />
-            </Routes>
+            <main className="store-main">
+                {cartError && <p role="status" className="status-banner">Cart: {cartError}</p>}
+                <Routes>
+                    <Route path="/" element={<Home />} />
+                    <Route
+                        path="/inventory"
+                        element={
+                            <BookList
+                                books={books}
+                                loading={booksLoading}
+                                error={booksError}
+                                onDelete={bookActions.onDelete}
+                                onUpdate={bookActions.onUpdate}
+                                canManage={isAdmin}
+                                onAddToCart={changeCart}
+                                cartPending={catalogBusy}
+                            />
+                        }
+                    />
+                    <Route
+                        path="/cart"
+                        element={
+                            <DisplayCart
+                                cart={cart}
+                                loading={cartLoading}
+                                error={cartError}
+                                pending={cartPending}
+                                onRemove={id => changeCart(id, true)}
+                            />
+                        }
+                    />
+                    <Route
+                        path="/add"
+                        element={
+                            <AdminOnly isAdmin={isAdmin}>
+                                <AddBookForm onBookAdded={bookActions.onAdded} />
+                            </AdminOnly>
+                        }
+                    />
+                    <Route
+                        path="/magazines"
+                        element={
+                            <MagazineList
+                                magazines={magazines}
+                                loading={magazinesLoading}
+                                error={magazinesError}
+                                onDelete={magazineActions.onDelete}
+                                onUpdate={magazineActions.onUpdate}
+                                onAddToCart={changeCart}
+                                cartPending={catalogBusy}
+                            />
+                        }
+                    />
+                    <Route
+                        path="/add-magazine"
+                        element={
+                            <AdminOnly isAdmin={isAdmin}>
+                                <AddMagazineForm onMagazineAdded={magazineActions.onAdded} />
+                            </AdminOnly>
+                        }
+                    />
+                    <Route
+                        path="/discmags"
+                        element={
+                            <DiscMagList
+                                discMags={discMags}
+                                loading={discMagsLoading}
+                                error={discMagsError}
+                                onDelete={discMagActions.onDelete}
+                                onUpdate={discMagActions.onUpdate}
+                                onAddToCart={changeCart}
+                                cartPending={catalogBusy}
+                                canManage={isAdmin}
+                            />
+                        }
+                    />
+                    <Route
+                        path="/add-discmag"
+                        element={
+                            <AdminOnly isAdmin={isAdmin}>
+                                <AddDiscMagForm onDiscMagAdded={discMagActions.onAdded} />
+                            </AdminOnly>
+                        }
+                    />
+                    <Route path="*" element={<h2>Page not found</h2>} />
+                </Routes>
+            </main>
         </>
     );
 }

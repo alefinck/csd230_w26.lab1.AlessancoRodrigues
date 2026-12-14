@@ -37,10 +37,14 @@ public class WebSecurityConfig {
         this.environment = environment;
     }
 
+    private boolean isRenderProfile() {
+        return environment.acceptsProfiles(Profiles.of("render"));
+    }
+
     @Bean
     @Order(1)
     public SecurityFilterChain apiSecurityFilterChain(HttpSecurity http) throws Exception {
-        boolean render = environment.acceptsProfiles(Profiles.of("render"));
+        boolean render = isRenderProfile();
 
         http
                 .securityMatcher("/api/rest/**")
@@ -69,7 +73,7 @@ public class WebSecurityConfig {
     @Bean
     @Order(2)
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-        boolean render = environment.acceptsProfiles(Profiles.of("render"));
+        boolean render = isRenderProfile();
 
         http
                 .authorizeHttpRequests((requests) -> {

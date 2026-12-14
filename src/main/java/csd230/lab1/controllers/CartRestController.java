@@ -1,6 +1,7 @@
 package csd230.lab1.controllers;
 
 import csd230.lab1.entities.CartEntity;
+import csd230.lab1.entities.ProductEntity;
 import csd230.lab1.entities.UserEntity;
 import csd230.lab1.repositories.CartEntityRepository;
 import csd230.lab1.repositories.ProductEntityRepository;
@@ -35,9 +36,8 @@ public class CartRestController {
     @Transactional
     @Operation(summary = "Add an existing product to the signed-in user's cart")
     public CartEntity addMine(@PathVariable Long productId, Principal principal) {
-        var user = currentUser(principal, true);
-        var product = productRepository.findById(productId).orElseThrow(() ->
-                new ResponseStatusException(HttpStatus.NOT_FOUND));
+        UserEntity user = currentUser(principal, true);
+        ProductEntity product = findProduct(productId);
         CartEntity cart = repository.findByUser(user);
         if (cart == null) {
             cart = new CartEntity();
@@ -47,33 +47,20 @@ public class CartRestController {
         return repository.save(cart);
     }
 
-    private UserEntity currentUser(Principal principal, boolean forUpdate) {
-        var user = principal == null ? null : forUpdate
-                ? userRepository.findForCartUpdate(principal.getName())
-                : userRepository.findByUsername(principal.getName());
-        if (user == null) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-        }
-        return user;
-    }
-
     @GetMapping("/mine")
     @Transactional(readOnly = true)
     @Operation(summary = "Read the signed-in user's cart; 204 if none has been created")
     public ResponseEntity<CartEntity> mine(Principal principal) {
         CartEntity cart = repository.findByUser(currentUser(principal, false));
-        return cart == null ? ResponseEntity.noContent().build()
-                : ResponseEntity.ok(cart);
+        return cart == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(cart);
     }
 
     @DeleteMapping("/mine/products/{productId}")
     @Transactional
     @Operation(summary = "Remove a product from the signed-in user's cart")
-    public ResponseEntity<CartEntity> removeMine(
-            @PathVariable Long productId, Principal principal) {
-        var user = currentUser(principal, true);
-        var product = productRepository.findById(productId).orElseThrow(() ->
-                new ResponseStatusException(HttpStatus.NOT_FOUND));
+    public ResponseEntity<CartEntity> removeMine(@PathVariable Long productId, Principal principal) {
+        UserEntity user = currentUser(principal, true);
+        ProductEntity product = findProduct(productId);
         CartEntity cart = repository.findByUser(user);
         if (cart == null) {
             return ResponseEntity.noContent().build();
@@ -88,5 +75,20 @@ public class CartRestController {
     @Operation(summary = "List all carts (admin)")
     public List<CartEntity> all() {
         return repository.findAll();
+    }
+
+    private UserEntity currentUser(Principal principal, boolean forUpdate) {
+        UserEntity user = principal == null ? null : forUpdate
+                ? userRepository.findForCartUpdate(principal.getName())
+                : userRepository.findByUsername(principal.getName());
+        if (user == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
+        return user;
+    }
+
+    private ProductEntity findProduct(Long productId) {
+        return productRepository.findById(productId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 }
